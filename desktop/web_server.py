@@ -1,4 +1,4 @@
-"""Serve Ariv on the same computer as its local models."""
+"""Serve JarvisX on the same computer as its local models."""
 import io
 import json
 import subprocess
@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.local_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]:
-            return self.json_reply(403, {"error":"Open the local Ariv page to use this endpoint."})
+            return self.json_reply(403, {"error":"Open the local JarvisX page to use this endpoint."})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 4_000_000:
@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Ariv is running at {url}\nKeep this window open. Press Ctrl+C to stop.", flush=True)
+        print(f"JarvisX is running at {url}\nKeep this window open. Press Ctrl+C to stop.", flush=True)
         webbrowser.open(url)
         try:
             server.serve_forever()

@@ -13,7 +13,7 @@ from voice import listen, speak
 class Console:
     def __init__(self, root):
         self.root = root
-        root.title("Ariv · Personal assistant")
+        root.title("JarvisX · Personal assistant")
         root.geometry("900x640")
         root.minsize(630, 460)
         root.configure(bg="#10282d")
@@ -30,7 +30,7 @@ class Console:
         self.continuous = tk.BooleanVar()
         panel = ttk.Frame(root, padding=18)
         panel.pack(fill="both", expand=True, padx=8, pady=8)
-        ttk.Label(panel, text="Ariv", font=("Segoe UI", 27, "bold")).pack(anchor="w")
+        ttk.Label(panel, text="JarvisX", font=("Segoe UI", 27, "bold")).pack(anchor="w")
         row = ttk.Frame(panel)
         row.pack(fill="x", pady=8)
         for label, var, values in [("Reply in", self.language, ("Tamil","English")),
@@ -137,7 +137,7 @@ class Console:
                 language = selected
                 emit(("language", selected))
                 answer = "I’ll speak in English." if selected == "English" else "சரி, இனி தமிழில் பேசுகிறேன்."
-                label = "Ariv"
+                label = "JarvisX"
             elif question.lower().strip(" .!?") in ("stop listening", "நிறுத்து"):
                 emit(("idle", "Microphone off."))
                 return
@@ -146,7 +146,7 @@ class Console:
                 sources, status = sources_for(question, online)
                 emit(("status", status + " · Generating reply…"))
                 answer = generate(question, history, language, mode, sources, status)
-                label = "Ariv · " + status
+                label = "JarvisX · " + status
             emit(("answer", (question, label, answer, sources)))
             if aloud:
                 emit(("status", "Speaking…"))

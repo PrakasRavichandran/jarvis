@@ -1,6 +1,6 @@
-# Ariv personal assistant
+# JarvisX personal assistant
 
-Ariv is a Windows desktop voice and text assistant. Tamil is the initial reply language. General chat, gym coaching, spoken-English practice and electrical engineering help all use a local Ollama model. The desktop app runs independently of the React project.
+JarvisX is a Windows desktop voice and text assistant. Tamil is the initial reply language. General chat, gym coaching, spoken-English practice and electrical engineering help all use a local Ollama model. The desktop app runs independently of the React project.
 
 ## First start
 
@@ -40,7 +40,7 @@ For electrical work, verify equipment-specific details and safety decisions agai
 
 ## Browser app
 
-After the one-time Windows setup above, double-click **Start-Web.cmd**. The launcher opens Ariv in your default browser and prints its local URL. Keep its console and Ollama running. Use Ctrl+C in the console to stop the server. The desktop window is optional.
+After the one-time Windows setup above, double-click **Start-Web.cmd**. The launcher opens JarvisX in your default browser and prints its local URL. Keep its console and Ollama running. Use Ctrl+C in the console to stop the server. The desktop window is optional.
 
 Use **Microphone**, allow browser microphone access, then select **Finish recording** to send your question. Recording ends automatically after 30 seconds. Whisper transcribes on the PC. Replies appear in the conversation and play through the browser. Choose **Online research** for public search, and optionally **Online neural voice** to send reply text to the speech service. The local voice works offline. You can switch language by voice or text. Conversation history is per tab and clears on refresh. The browser reads the same local research cache as the desktop app.
 

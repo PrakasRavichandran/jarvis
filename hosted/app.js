@@ -1,82 +1,250 @@
-const el = id => document.getElementById(id);
-let history = [], busy = false;
-const status = text => el("status").textContent = text;
-const coach = {General:"Give concise, useful answers.", Gym:"Coach general fitness. Ask about goals, equipment and injuries before planning workouts.", Electrical:"Explain industrial electrical engineering with units and assumptions. Verify equipment-specific claims against documentation. Never invent ratings or certifications.", "Spoken English":"Practise conversation interactively. Correct one sentence and ask one follow-up."};
-function lock(value) {
-  busy = value;
-  for (const id of ["send","mic","reset","online","language","mode"]) el(id).disabled=value;
-}
-function message(name, text, sources = []) {
-  el("welcome").hidden = true;
-  const item = document.createElement("article"), title = document.createElement("strong"), p = document.createElement("p");
-  title.textContent = name; p.textContent = text; item.append(title, p);
-  sources.forEach((source,i) => {
-    if (!/^https?:\/\//i.test(source.url)) return;
-    const link = document.createElement("a");
-    link.href = source.url; link.target = "_blank"; link.rel = "noopener noreferrer";
-    link.textContent = "[" + (i+1) + "] " + source.title;
-    item.append(link, document.createElement("br"));
-  });
-  el("log").append(item); el("log").scrollTop = el("log").scrollHeight;
-}
+const by = id => document.getElementById(id);
+const wake = /^(?:hey|hi|hello)\s+(?:jarvis\s*x?|ஜார்விஸ்)(?=$|[\s,.!?])[\s,.!?]*/iu;
+const modes = {
+  General: "Be a warm, grounded conversational assistant. Invite a natural follow-up.",
+  Storyteller: "Tell an engaging short story. Clearly label fiction and keep invented dialogue out of factual accounts.",
+  World: "Summarize timely developments with dates, locations and source links. Say if you cannot verify a claim.",
+  Explore: "Describe a real place vividly. Separate verified details from imagined scenes.",
+  People: "Share interesting, sourced context about public figures. Avoid speculation about private lives.",
+  "Spoken English": "Practise a conversation. Correct one sentence and ask one follow-up.",
+  Gym: "Coach general fitness. Ask about goals, equipment and injuries before planning.",
+  Electrical: "Explain industrial electrical engineering with units and assumptions. Verify equipment-specific claims before giving settings or ratings."
+};
+const suggestions = {
+  Storyteller: "Tell me a short, uplifting original story set in Tamil Nadu.",
+  World: "What are three important developments today in India and around the world?",
+  Explore: "Take me on a short guided tour of an interesting place in India.",
+  People: "Tell me a true story about a remarkable scientist or engineer."
+};
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const speech = window.speechSynthesis;
+let powered = localStorage.getItem("jarvisx-power") !== "off";
+let muted = localStorage.getItem("jarvisx-mute") === "true";
+let micAllowed = false, busy = false, speaking = false, active = null, delay, awaiting = 0;
+let history = [], generation = 0;
+const voiceLang = () => by("language").value === "Tamil" ? "ta-IN" : "en-IN";
 
-function say(text,language) {
-  if (!el("spoken").checked || !window.speechSynthesis) return;
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = language === "Tamil" ? "ta-IN" : "en-IN";
-  const voices = speechSynthesis.getVoices();
-  speech.voice = voices.find(v=>v.lang === speech.lang) || voices.find(v=>v.lang.startsWith(speech.lang.slice(0,2))) || null;
-  speech.onerror = e=>{if(!["interrupted","canceled"].includes(e.error)) status("Audio unavailable. Check the browser's installed voices.");};
-  speechSynthesis.speak(speech);
+function state(name, hint) {
+  document.body.dataset.state = name;
+  by("state").textContent = {idle:"Standby", listening:"Listening for wake phrase", hearing:"Hearing you", thinking:"Thinking", speaking:"Speaking", off:"Powered off"}[name];
+  by("hint").textContent = hint;
 }
-function localReply(q) {
-  const text=q.toLowerCase().trim().replace(/[.!?]+$/,"");
-  for(const [language,commands] of Object.entries({English:["speak in english","switch to english","ஆங்கிலத்தில் பேசு"],Tamil:["speak in tamil","switch to tamil","தமிழில் பேசு","தமிழ்ல பேசு"]})){
-    if(commands.includes(text)){el("language").value=language;return language==="English"?"I’ll speak in English.":"சரி, தமிழில் பேசுகிறேன்.";}
+function controls() {
+  by("power").setAttribute("aria-pressed", powered);
+  by("power").textContent = powered ? "Power on" : "Power off";
+  by("mute").setAttribute("aria-pressed", muted);
+  by("mute").textContent = muted ? "Unmute replies" : "Mute replies";
+  by("mic").textContent = micAllowed ? "Pause microphone" : "Enable microphone";
+  by("mic").disabled = !powered || !Recognition;
+  for (const id of ["mode","language","online","send","question","reset"]) by(id).disabled = !powered || busy;
+}
+function stopListening() {
+  clearTimeout(delay);
+  const previous = active;
+  active = null;
+  previous?.abort();
+}
+function setMic(value) {
+  micAllowed = value;
+  if (!value) { awaiting = 0; stopListening(); }
+  controls();
+}
+function resume() {
+  if (!powered || busy || speaking || !micAllowed || active || document.hidden) return;
+  const mic = new Recognition();
+  mic.lang = awaiting > Date.now() ? voiceLang() : "en-IN";
+  mic.continuous = true;
+  mic.interimResults = true;
+  active = mic;
+  mic.onstart = () => {
+    if (active === mic) state("listening", awaiting > Date.now() ? "Go ahead. Ask your question." : "Say “Hey Jarvis”, “Hello Jarvis” or “Hi Jarvis”.");
+  };
+  mic.onresult = event => {
+    if (active !== mic || !powered) return;
+    state("hearing", "Hearing your voice…");
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (!event.results[i].isFinal) continue;
+      const transcript = event.results[i][0].transcript.trim();
+      if (wake.test(transcript)) {
+        const question = transcript.replace(wake, "").trim();
+        if (question) void ask(question);
+        else {
+          awaiting = Date.now() + 25000;
+          stopListening();
+          void reply(by("language").value === "Tamil" ? "சொல்லுங்கள், பிரகாஷ்." : "I’m here, Prakash. Go ahead.");
+        }
+        return;
+      }
+      if (awaiting > Date.now() && transcript) { void ask(transcript); return; }
+      state("listening", "Say “Hey Jarvis” to start.");
+    }
+  };
+  mic.onerror = event => {
+    if (active !== mic || ["aborted","no-speech"].includes(event.error)) return;
+    setMic(false);
+    state("idle", ["not-allowed","service-not-allowed"].includes(event.error)
+      ? "Allow microphone access in your browser, then select Enable microphone."
+      : "Voice input unavailable. Try the microphone again or type below.");
+  };
+  mic.onend = () => {
+    if (active !== mic) return;
+    active = null;
+    delay = setTimeout(resume, 350);
+  };
+  try { mic.start(); } catch { setMic(false); state("idle","Microphone unavailable. Try again or type below."); }
+}
+function append(who, text, urls = []) {
+  by("welcome").hidden = true;
+  const article = document.createElement("article");
+  const name = document.createElement("strong");
+  const paragraph = document.createElement("p");
+  name.textContent = who;
+  paragraph.textContent = text;
+  article.append(name, paragraph);
+  for (const url of urls) {
+    const link = document.createElement("a");
+    link.textContent = url;
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    article.append(link, document.createElement("br"));
   }
-  if(/^(what time is it|what is the time|current time|இப்போது மணி என்ன)$/.test(text)) return new Date().toLocaleTimeString(el("language").value==="Tamil"?"ta-IN":"en-IN",{hour:"numeric",minute:"2-digit"});
+  by("log").append(article);
+  by("log").scrollTop = by("log").scrollHeight;
+}
+function play(text) {
+  if (muted || !speech || !powered) return Promise.resolve();
+  return new Promise(resolve => {
+    const utterance = new SpeechSynthesisUtterance(text.replace(/https?:\/\/\S+/g, ""));
+    utterance.lang = voiceLang();
+    utterance.rate = .94;
+    utterance.voice = speech.getVoices().find(v => v.lang === utterance.lang) || null;
+    let timer;
+    const finish = () => {clearTimeout(timer); resolve();};
+    utterance.onstart = () => {if (powered && !muted) state("speaking","JarvisX is reading the reply.");};
+    utterance.onend = utterance.onerror = finish;
+    timer = setTimeout(() => { speech.cancel(); finish(); }, 120000);
+    endSpeech = finish;
+    speech.speak(utterance);
+  });
+}
+let endSpeech = () => {};
+function silence() {
+  speech?.cancel();
+  endSpeech();
+}
+async function reply(answer, urls = []) {
+  append("JarvisX", answer, urls);
+  speaking = true;
+  const turn = generation;
+  await play(answer);
+  if (turn !== generation) return;
+  speaking = false;
+  if (powered) {
+    state("idle", awaiting > Date.now() ? "Go ahead. Ask your question." : "Say “Hey Jarvis” or type below.");
+    resume();
+  }
+}
+function languageCommand(question) {
+  const plain = question.toLowerCase().replace(/[.!?]+$/, "").trim();
+  if (["speak in english","switch to english","ஆங்கிலத்தில் பேசு"].includes(plain)) {
+    by("language").value = "English";
+    return "I’ll speak in English.";
+  }
+  if (["speak in tamil","switch to tamil","தமிழில் பேசு","தமிழ்ல பேசு"].includes(plain)) {
+    by("language").value = "Tamil";
+    return "சரி, இனி தமிழில் பேசுகிறேன்.";
+  }
   return "";
 }
-async function ask(q) {
-  if (!q || busy) return;
-  window.speechSynthesis?.cancel(); lock(true); message("You",q);
+async function ask(question) {
+  if (!question || busy || !powered) return;
+  generation++;
+  const turn = generation;
+  silence(); speaking = false; stopListening(); awaiting = 0;
+  question = question.replace(wake, "").trim();
+  busy = true; controls();
+  if (question) append("You", question);
   try {
-    let answer=localReply(q), sources=[];
-    if(!answer){
-      if(!window.puter) throw Error("Cloud chat could not load. Check your connection and reload.");
-      if(!puter.auth.isSignedIn()){status("Waiting for Puter sign-in…");await puter.auth.signIn();}
-      status("Thinking…");
-      const search=el("online").checked;
-      const settings=search?{model:"openai/gpt-6-luna",tools:[{type:"web_search"}]}:{};
-      const response=await puter.ai.chat([{role:"system",content:"You are Ariv. Reply in "+el("language").value+". "+coach[el("mode").value]+(search?" Search the public web. Include source URLs for current claims.":"")},...history,{role:"user",content:q}],settings);
-      const body=response?.message?.content;
-      answer=typeof body==="string"?body:Array.isArray(body)?body.map(p=>p.text||"").join("\n"):"";
-      if(!answer.trim())throw Error("The provider returned an empty reply. Please try again.");
-      if(search) sources=[...new Set(answer.match(/https?:\/\/[^\s<>\])]+/g)||[])].slice(0,8).map(url=>({url,title:url}));
+    let answer = question ? languageCommand(question) : (voiceLang() === "ta-IN" ? "சொல்லுங்கள், பிரகாஷ்." : "I’m here, Prakash.");
+    let urls = [];
+    if (!answer) {
+      if (!window.puter) throw Error("Cloud chat could not load. Check your connection and reload.");
+      if (!puter.auth.isSignedIn()) {
+        state("thinking","Complete Puter sign-in to use cloud chat.");
+        await puter.auth.signIn();
+      }
+      if (turn !== generation) return;
+      const mode = by("mode").value;
+      const research = by("online").checked || mode === "World" || /\b(today|latest|breaking news|current news|right now|real.time)\b/i.test(question) || /இன்று|தற்போதைய/.test(question);
+      state("thinking", research ? "Checking current sources…" : "Preparing your reply…");
+      const settings = research ? {model:"openai/gpt-6-luna",tools:[{type:"web_search"}]} : {};
+      const prompt = "You are JarvisX. Reply in " + by("language").value + ". " + modes[mode] +
+        " Be honest about uncertainty. For live research, include actual source URLs. Never invent a source.";
+      const result = await puter.ai.chat([{role:"system",content:prompt}, ...history, {role:"user",content:question}],settings);
+      if (turn !== generation) return;
+      const content = result?.message?.content;
+      answer = typeof content === "string" ? content : Array.isArray(content) ? content.map(part => part.text || "").join("\n") : "";
+      if (!answer.trim()) throw Error("The provider returned an empty reply. Try again.");
+      if (research) urls = [...new Set(answer.match(/https?:\/\/[^\s<>\])]+/g) || [])].slice(0,8);
+      history = [...history, {role:"user",content:question}, {role:"assistant",content:answer}].slice(-8);
     }
-    message("Ariv",answer,sources);history.push({role:"user",content:q},{role:"assistant",content:answer});history=history.slice(-8);status("Ready");say(answer,el("language").value);
-  }catch(e){status(e.message||e.error?.message||"Cloud chat could not finish. Check sign-in and your usage allowance.");}
-  finally{lock(false);}
+    busy = false; controls();
+    await reply(answer, urls);
+  } catch (error) {
+    if (turn !== generation) return;
+    busy = false; controls(); resume();
+    state("idle", error.message || error.error?.message || "Cloud chat did not finish. Check your Puter account and try again.");
+  }
 }
+by("power").onclick = () => {
+  powered = !powered; localStorage.setItem("jarvisx-power",powered ? "on" : "off");
+  if (!powered) {
+    generation++; busy = false; speaking = false; awaiting = 0;
+    stopListening(); silence(); state("off","Turn power on when you’re ready.");
+  } else { state("idle","Say “Hey Jarvis” or type below."); resume(); }
+  controls();
+};
+by("mute").onclick = () => {
+  muted = !muted; localStorage.setItem("jarvisx-mute",String(muted));
+  if (muted) silence();
+  controls();
+};
+by("mic").onclick = () => {
+  setMic(!micAllowed);
+  localStorage.setItem('jarvisx-mic-paused', String(!micAllowed));
+  if (micAllowed) resume();
+  else if (!busy && !speaking) state("idle","Microphone paused. You can still type below.");
+};
+by("reset").onclick = () => {
+  silence(); history = [];
+  by("log").querySelectorAll("article").forEach(item => item.remove());
+  by("welcome").hidden = false;
+};
 document.querySelector("form").onsubmit = event => {
-  event.preventDefault(); const q = el("question").value.trim(); if (!busy && q) {el("question").value=""; ask(q);}
+  event.preventDefault();
+  if (!powered || busy) return;
+  const text = by("question").value.trim();
+  if (text) { by("question").value = ""; void ask(text); }
 };
-el("question").onkeydown = event => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {event.preventDefault();document.querySelector("form").requestSubmit();}
+by("question").onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault(); document.querySelector("form").requestSubmit();
+  }
 };
-const prompts = [["Spoken English","Role-play a vendor call about a delayed PLC panel."],["Gym","Help me plan a workout. Ask about my goals and equipment first."],["Electrical","Explain how a PLC reads a 4–20 mA pressure transmitter."]];
-document.querySelectorAll("#prompts button").forEach((btn,i) => btn.onclick = () => {if (!busy) {el("mode").value = prompts[i][0];ask(prompts[i][1]);}});
-el("reset").onclick = () => {window.speechSynthesis?.cancel();history=[]; document.querySelectorAll("#log article").forEach(x=>x.remove());el("welcome").hidden=false; status("Ready");};
-el("spoken").onchange=()=>{if(!el("spoken").checked) window.speechSynthesis?.cancel();};
-el("online").onchange=()=>{el("connection").textContent=el("online").checked?"●   Web research":"●   Cloud chat";};
-el("mic").onclick=()=>{
-  const Recognizer=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!Recognizer){status("This browser lacks voice input. Try Chrome or Edge, or type a question.");return;}
-  window.speechSynthesis?.cancel();
-  const rec=new Recognizer();rec.lang=el("language").value==="Tamil"?"ta-IN":"en-IN";
-  let transcript="";
-  rec.onresult=e=>{transcript=e.results[0][0].transcript;};
-  rec.onerror=e=>status("Microphone: "+e.error);
-  rec.onend=()=>{lock(false);if(transcript) {el("question").value=transcript;document.querySelector("form").requestSubmit();}else if(el("status").textContent==="Listening…") status("No speech detected.");};
-  try{rec.start();lock(true);status("Listening…");}catch(e){lock(false);status(e.message);}
-};
+document.querySelectorAll("[data-mode]").forEach(button => button.onclick = () => {
+  if (!powered || busy) return;
+  by("mode").value = button.dataset.mode;
+  by("question").value = suggestions[button.dataset.mode];
+  by("question").focus();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { stopListening(); if (!busy && !speaking && powered) state("idle","Microphone resumes when this tab is active."); }
+  else resume();
+});
+controls();
+if (!powered) state("off","Turn power on when you’re ready.");
+else if (!Recognition) state("idle","Use Chrome or Edge for voice input, or type below.");
+else navigator.permissions?.query({name:"microphone"}).then(permission => {
+  if (permission.state === "granted" && localStorage.getItem("jarvisx-mic-paused") !== "true") { setMic(true); resume(); }
+}).catch(() => {});
