@@ -23,10 +23,6 @@ def espeak():
 def listen(stopped):
     import numpy as np
     import sounddevice as sd
-    from faster_whisper import WhisperModel
-    global _recognizer
-    if _recognizer is None:
-        _recognizer = WhisperModel(str(DATA / "whisper-small"), device="cpu", compute_type="int8", local_files_only=True)
     blocks = queue.Queue()
     def capture(indata, frames, timing, status):
         blocks.put(indata[:, 0].copy())
@@ -47,19 +43,23 @@ def listen(stopped):
                 break
     if stopped.is_set() or last_voice is None:
         return ""
-    segments, _ = _recognizer.transcribe(np.concatenate(captured), beam_size=2, vad_filter=True)
+    return transcribe(np.concatenate(captured))
+
+
+def transcribe(audio):
+    from faster_whisper import WhisperModel
+    global _recognizer
+    if _recognizer is None:
+        _recognizer = WhisperModel(str(DATA / "whisper-small"), device="cpu", compute_type="int8", local_files_only=True)
+    segments, _ = _recognizer.transcribe(audio, beam_size=2, vad_filter=True)
     return " ".join(s.text.strip() for s in segments).strip()
 
 
 def neural(text, language):
-    import edge_tts
     import pygame
-    voice = "ta-IN-ValluvarNeural" if language == "Tamil" else "en-IN-PrabhatNeural"
     with tempfile.TemporaryDirectory() as folder:
         audio = str(Path(folder) / "answer.mp3")
-        async def render():
-            await asyncio.wait_for(edge_tts.Communicate(text, voice, rate="-6%").save(audio), timeout=40)
-        asyncio.run(render())
+        save_neural(text, language, audio)
         pygame.mixer.init()
         try:
             pygame.mixer.music.load(audio)
@@ -79,3 +79,12 @@ def speak(text, language, online_voice):
             pass
     subprocess.run([espeak(), "-b", "1", "-v", "ta" if language == "Tamil" else "en",
                     "-p", "38", "-s", "155", "--stdin"], input=text.encode("utf-8"), check=True)
+
+def save_neural(text, language, path):
+    import edge_tts
+    voice = "ta-IN-ValluvarNeural" if language == "Tamil" else "en-IN-PrabhatNeural"
+
+    async def render():
+        await asyncio.wait_for(edge_tts.Communicate(text, voice, rate="-6%").save(str(path)), timeout=40)
+
+    asyncio.run(render())

@@ -1,5 +1,7 @@
 # Ariv personal voice assistant
 
+**Browser app:** Run `desktop/Setup.cmd` once, then open `desktop/Start-Web.cmd` for Tamil and English voice or text chat in your browser. [Browser setup](desktop/README.md#browser-app)
+
 For Windows setup, offline Tamil and English voice chat, and public web research, open the [desktop assistant](desktop/README.md).
 
 # Getting Started with Create React App

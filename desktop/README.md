@@ -37,3 +37,11 @@ For electrical work, verify equipment-specific details and safety decisions agai
 - If the microphone is silent, enable Windows microphone access for desktop apps and choose your input device in Windows Sound settings. Speak close to the microphone.
 - A neural voice needs internet. For entirely local playback use the default eSpeak voice. For text only, clear Speak replies.
 - Run `py -m unittest discover -s desktop -p "test_*.py"` from the repository root for the standard-library regression checks. An end-to-end hardware check is to disconnect Wi-Fi after setup, say “Speak in English”, then ask a follow-up and listen for playback.
+
+## Browser app
+
+After the one-time Windows setup above, double-click **Start-Web.cmd**. The launcher opens Ariv in your default browser and prints its local URL. Keep its console and Ollama running. Use Ctrl+C in the console to stop the server. The desktop window is optional.
+
+Use **Microphone**, allow browser microphone access, then select **Finish recording** to send your question. Recording ends automatically after 30 seconds. Whisper transcribes on the PC. Replies appear in the conversation and play through the browser. Choose **Online research** for public search, and optionally **Online neural voice** to send reply text to the speech service. The local voice works offline. You can switch language by voice or text. Conversation history is per tab and clears on refresh. The browser reads the same local research cache as the desktop app.
+
+The server runs on this PC's loopback address. No website account, hosting provider or public deployment is required. Opening the HTML directly or on GitHub Pages alone does not start the model backend.
