@@ -1,3 +1,7 @@
+# Ariv personal voice assistant
+
+For Windows setup, offline Tamil and English voice chat, and public web research, open the [desktop assistant](desktop/README.md).
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
