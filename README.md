@@ -1,6 +1,6 @@
 # JarvisX
 
-The hosted app lives in `hosted/` and the local Windows edition in `desktop/`. Deploy the hosted folder with the Other preset. In the hosted app, enable microphone access, then say “Hey Jarvis”, “Hello Jarvis” or “Hi Jarvis”. Cloud answers use Puter. The browser can suspend voice input when the tab is inactive.
+The hosted app lives in `hosted/` and the local Windows edition in `desktop/`. The root Vercel configuration publishes `hosted/` for the existing JarvisX production site on `main`. In the hosted app, enable microphone access, then say “Hey Jarvis”, “Hello Jarvis” or “Hi Jarvis”. Cloud answers use Puter. The browser can suspend voice input when the tab is inactive.
 
 **Browser app:** Run `desktop/Setup.cmd` once, then open `desktop/Start-Web.cmd` for Tamil and English voice or text chat in your browser. [Browser setup](desktop/README.md#browser-app)
 
