@@ -6,6 +6,14 @@ The hosted app lives in `hosted/` and the local Windows edition in `desktop/`. T
 
 For Windows setup, offline Tamil and English voice chat, and public web research, open the [desktop assistant](desktop/README.md).
 
+## Personal history and reminders
+
+Chats and reminders persist in the current browser. Reminders display and can be spoken while this site is open and active. Voice input starts by requesting the browser's microphone permission. After the wake phrase, each pause completes a turn and JarvisX automatically listens again. Browser speech recognition handles wake-up, then Puter transcribes multilingual audio once signed in.
+
+### Optional private GitHub backup
+
+Create a separate, initialized **private** GitHub repository for backup. In your Vercel project's production environment set `JARVISX_GITHUB_REPO` to `owner/repository`, `JARVISX_GITHUB_TOKEN` to a fine-grained token limited to that repository with Contents read/write, and `JARVISX_SYNC_KEY` to a unique random passphrase of at least 24 characters. Redeploy. Open History, enter the backup passphrase and select **Sync private GitHub backup**. Use the same passphrase on another device and sync to merge. Historical backup commits retain earlier snapshots. Never add these credentials as client-side variables or commit them.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

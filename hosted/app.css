@@ -7,3 +7,16 @@
 .stage h1 { font-weight: 700; letter-spacing: -.045em; }
 .state { font-weight: 600; letter-spacing: .19em; }
 .panel-top h2 { font-weight: 700; }
+
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+#history,#day{border:1px solid var(--line);border-radius:10px;margin-top:9px;padding:8px;max-height:190px;overflow:auto}
+#chat-list,.task-fields{display:flex;gap:7px;flex-wrap:wrap}
+#history button{margin:3px 0}
+#chat-list button[aria-current=true]{border-color:var(--signal)}
+#sync-status,#task-status{font-size:.8rem;color:var(--dim);margin:.35em 0}
+#day summary{cursor:pointer;font-size:.87rem}
+#reminders p{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:6px 0;font-size:.83rem}
+.task-fields input{min-width:0;max-width:100%;padding:6px;font:inherit;border:1px solid var(--line);border-radius:7px;background:#08111e}
+#connect{background:var(--signal);color:var(--bg)}
+@media(max-width:800px),(pointer:coarse) and (orientation:portrait){main{display:block;min-height:auto;padding-top:12px}.stage{padding:12px 0}.orb{width:clamp(105px,32vw,155px);margin-bottom:8px}.stage h1{font-size:clamp(25px,6vw,36px)}.stage p{margin:6px 0}.panel{height:max(420px,57dvh);min-height:0}.panel-top{flex-wrap:wrap}.compose textarea{font-size:16px}}
