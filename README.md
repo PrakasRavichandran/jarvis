@@ -10,9 +10,11 @@ For Windows setup, offline Tamil and English voice chat, and public web research
 
 Chats and reminders persist in the current browser. Reminders display and can be spoken while this site is open and active. Voice input starts by requesting the browser's microphone permission. After the wake phrase, each pause completes a turn and JarvisX automatically listens again. Browser speech recognition handles wake-up, then Puter transcribes multilingual audio once signed in.
 
-### Optional private GitHub backup
+### GitHub accounts and private chat history
 
-Create a separate, initialized **private** GitHub repository for backup. In your Vercel project's production environment set `JARVISX_GITHUB_REPO` to `owner/repository`, `JARVISX_GITHUB_TOKEN` to a fine-grained token limited to that repository with Contents read/write, and `JARVISX_SYNC_KEY` to a unique random passphrase of at least 24 characters. Redeploy. Open History, enter the backup passphrase and select **Sync private GitHub backup**. Use the same passphrase on another device and sync to merge. Historical backup commits retain earlier snapshots. Never add these credentials as client-side variables or commit them.
+Register a GitHub OAuth App with homepage `https://jarvisx.vercel.app` and callback `https://jarvisx.vercel.app/api/account?action=callback`. Set `JARVISX_OAUTH_ID`, `JARVISX_OAUTH_SECRET` and a random `JARVISX_SESSION_SECRET` of at least 32 characters in Vercel's production environment. GitHub account ID 85834102 is the owner/admin. Every other authenticated account has the User role and can read and write only its own data through the site.
+
+Create a separate initialized **private** GitHub repository and a fine-grained token scoped to that repo with Contents read/write. Set `JARVISX_GITHUB_REPO`, `JARVISX_GITHUB_TOKEN` and an independent random `JARVISX_HISTORY_KEY` of at least 32 characters. Keep the history key available to decrypt existing history and redeploy after setting the environment variables. Signed-in visitors can opt in from **History**. JarvisX stores encrypted history per GitHub account. Guest history stays in the browser. Existing browser-only chats remain accessible in guest mode. Previous passphrase backups, if any, remain in the original repository file.
 
 # Getting Started with Create React App
 

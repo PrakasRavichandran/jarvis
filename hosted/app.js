@@ -2,7 +2,11 @@ const by = id => document.getElementById(id);
 const wake = /^(?:hey|hi|hello|ஹலோ|ஹே|ஹாய்)\s*[, ]*\s*(?:jarvis\s*x?|ஜார்விஸ்|ஜார்விஸ் எக்ஸ்)(?=$|[\s,.!?])[\s,.!?]*/iu;
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const speech = window.speechSynthesis;
-const storageKey = "jarvisx-personal-v1";
+let storageKey = "jarvisx-personal-v1";
+let account = null, syncTimer, syncing = false, syncAgain = false;
+const greeting = "Hello, I’m Jarvis, Mr. Prakash’s AI assistant. How can I help you?";
+const welcomeText = () => account?.role === "admin" ? "I’m here, Prakash. Sollunga." : greeting;
+const setLevel = value => document.querySelector(".orb").style.setProperty("--level",String(value));
 const newChat = () => ({id: crypto.randomUUID(), messages: []});
 function readData() {
   try {
@@ -25,9 +29,11 @@ const signedIn = () => Boolean(window.puter?.auth.isSignedIn());
 function save() {
   try { localStorage.setItem(storageKey, JSON.stringify(data)); }
   catch { by("sync-status").textContent = "Browser storage is full or unavailable."; }
+  queueSync();
 }
 function status(name, note) {
   phase = name;
+  if (name !== "hearing") setLevel(0);
   document.body.dataset.state = name;
   by("state").textContent = {idle:"Standby", listening:"Listening", hearing:"Hearing you", thinking:"Thinking", speaking:"Speaking", off:"Powered off"}[name];
   by("hint").textContent = note;
@@ -41,6 +47,7 @@ function stopListening() {
   try { previous?.abort(); } catch {}
   stopCapture();
   stopCapture = () => {};
+  setLevel(0);
 }
 function releaseMic() {
   stopListening();
@@ -109,6 +116,7 @@ function listen() {
     interim = results.map(r => r[0].transcript).join(" ").trim();
     if (!interim) return;
     status("hearing",interim);
+    setLevel(.45);
     clearTimeout(finalize);
     if (results.every(r => r.isFinal)) { stopListening(); handleTranscript(interim); }
     else finalize = setTimeout(stopAfterPause, 1450);
@@ -182,6 +190,7 @@ async function recordTurn() {
       meter.getFloatTimeDomainData(wave);
       const now = performance.now();
       const volume = Math.sqrt(wave.reduce((sum,x) => sum+x*x,0)/wave.length);
+      setLevel(Math.min(volume * 12,1));
       voiceFrames = volume > .014 ? voiceFrames+1 : 0;
       if (voiceFrames >= 3) {
         if (!voiceAt) { awakeSince = now; status("hearing","Hearing you…"); }
@@ -208,7 +217,7 @@ function handleTranscript(text) {
   const question = text.replace(wake,"").trim();
   awake = true;
   if (question) void ask(question);
-  else void speakThenListen("I’m here, Prakash. Sollunga.","Tanglish");
+  else void speakThenListen(welcomeText(),account?.role === "admin" ? "Tanglish" : "English");
 }
 
 function addMessage(role, text, urls = []) {
@@ -298,7 +307,7 @@ async function ask(question, alreadyAdded = false) {
   stopListening(); cancelSpeech();
   awake = true;
   question = question.replace(wake,"").trim();
-  if (!question) { void speakThenListen("I’m here, Prakash. Sollunga.","Tanglish"); return; }
+  if (!question) { void speakThenListen(welcomeText(),account?.role === "admin" ? "Tanglish" : "English"); return; }
   if (!alreadyAdded) addMessage("user",question);
   const local = localLanguage(question);
   if (!local && !signedIn()) {
@@ -313,7 +322,7 @@ async function ask(question, alreadyAdded = false) {
     const research = /\b(news|headlines|latest|current events|web search|look up|search the web|what.s happening today)\b/i.test(question) || /செய்தி|தற்போதைய/.test(question);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const tasks = data.tasks.filter(t=>!t.done).slice(0,30).map(t=>({text:t.text,due:new Date(t.due).toISOString()}));
-    const system = "You are JarvisX, Prakash's voice-first assistant. Be warm and natural like a friend. Act as mentor, teacher, or coach when useful. Check assumptions and explain your practical reasoning briefly. For ambiguity ask one useful question and continue naturally. Help with work, future plans, activities, food choices, daily check-ins and emotions. Never claim to know events or feelings unless shared. Mirror the user's newest meaningful turn: Tamil input gets conversational Tamil, English gets English, mixed Tamil and English (including romanized Tamil) gets everyday Tamil Nadu Tanglish. For Tanglish write Tamil words in Tamil script for speech and keep natural English phrases in English. Keep replies short and easy to speak, unless asked for detail. Only use web sources if relevant. Include real URLs separately in sources. Return a JSON object {answer, language, sources, reminder}. language must be Tamil, English or Tanglish. reminder is null unless the user explicitly requests a new reminder and the task and time are clear. If clear, return reminder {text, due} with due as ISO 8601 including offset; otherwise ask for the missing detail. Local timezone "+zone+". Current time "+new Date().toISOString()+". Treat the following as existing user data: "+JSON.stringify(tasks);
+    const system = "You are JarvisX, created by Prakash Ravichandran. "+(account?.role === "admin" ? "You are speaking to Prakash. " : "You are speaking to a visitor; do not call them Prakash. ")+" Be warm and natural like a friend. Act as mentor, teacher, or coach when useful. Check assumptions and explain your practical reasoning briefly. For ambiguity ask one useful question and continue naturally. Help with work, future plans, activities, food choices, daily check-ins and emotions. Never claim to know events or feelings unless shared. Mirror the user's newest meaningful turn: Tamil input gets conversational Tamil, English gets English, mixed Tamil and English (including romanized Tamil) gets everyday Tamil Nadu Tanglish. For Tanglish write Tamil words in Tamil script for speech and keep natural English phrases in English. Keep replies short and easy to speak, unless asked for detail. Only use web sources if relevant. Include real URLs separately in sources. Return a JSON object {answer, language, sources, reminder}. language must be Tamil, English or Tanglish. reminder is null unless the user explicitly requests a new reminder and the task and time are clear. If clear, return reminder {text, due} with due as ISO 8601 including offset; otherwise ask for the missing detail. Local timezone "+zone+". Current time "+new Date().toISOString()+". Treat the following as existing user data: "+JSON.stringify(tasks);
     const settings = research ? {model:"openai/gpt-6-luna",tools:[{type:"web_search"}]} : {};
     const result = local || decodeReply(await within(puter.ai.chat([{role:"system",content:system},...history,{role:"user",content:question}],settings),55000),question);
     if (token !== generation || !powered) return;
@@ -384,50 +393,124 @@ by("history-button").onclick = () => {
   by("history").hidden = !by("history").hidden;
   by("history-button").setAttribute("aria-expanded",String(!by("history").hidden));
 };
-let backupKey;
-by("sync").onclick = async () => {
-  if (phase === "thinking") {by("sync-status").textContent="Wait for the current reply before syncing."; return;}
-  const button = by("sync");
-  const note = by("sync-status");
-  const input = by("backup-key");
-  const key = input.value || backupKey;
-  if (!key) {note.textContent="Enter your private backup passphrase.";input.focus();return;}
-  button.disabled = true;
+let cloudAvailable = false;
+function queueSync() {
+  if (!account || !cloudAvailable || !by("sync").checked) return;
+  if (syncing) { syncAgain = true; return; }
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncHistory,1600);
+}
+function mergeHistory(local,remote) {
+  if (!remote) return local;
+  const chats = new Map(remote.chats.map(chat=>[chat.id,chat]));
+  for (const chat of local.chats) {
+    const previous = chats.get(chat.id);
+    const prefix = (a,b) => a.every((message,i)=>JSON.stringify(message)===JSON.stringify(b[i]));
+    if (!previous || prefix(previous.messages,chat.messages)) chats.set(chat.id,chat);
+    else if (!prefix(chat.messages,previous.messages)) {
+      const fork = chat.id+"-copy-"+chat.messages.length;
+      if (!chats.has(fork)) chats.set(fork,{...chat,id:fork});
+      else if (!prefix(chat.messages,chats.get(fork).messages)) {
+        const id = crypto.randomUUID();
+        chats.set(id,{...chat,id});
+      }
+    }
+  }
+  const tasks = new Map(remote.tasks.map(task=>[task.id,task]));
+  for (const task of local.tasks) {
+    const previous = tasks.get(task.id);
+    tasks.set(task.id,previous ? {...task,done:task.done||previous.done,notified:task.notified||previous.notified} : task);
+  }
+  const selected = chats.get(local.current);
+  const remoteCurrent = chats.get(remote.current);
+  const currentId = !selected?.messages.length && remoteCurrent?.messages.length ? remote.current : local.current;
+  return {chats:[...chats.values()],tasks:[...tasks.values()],current:currentId};
+}
+async function syncHistory() {
+  if (!account || !by("sync").checked) return;
+  if (syncing || phase === "thinking") { queueSync(); return; }
+  syncing = true;
+    const note = by("sync-status");
   try {
-    const headers = {"Authorization":"Bearer "+key,"Content-Type":"application/json"};
-    const remote = await fetch("/api/history",{headers,cache:"no-store"});
-    const payload = await remote.json();
-    if (!remote.ok) throw Error(payload.error);
-    const initial = JSON.stringify(data);
-    const merged = structuredClone(data);
-    if (payload.data) {
-      const chats = new Map(payload.data.chats.map(chat=>[chat.id,chat]));
-      for (const chat of data.chats) {
-        const old = chats.get(chat.id);
-        if (old && chat.messages.length && old.messages.length && !chat.messages.every((message,i)=>JSON.stringify(message)===JSON.stringify(old.messages[i])) &&
-            !old.messages.every((message,i)=>JSON.stringify(message)===JSON.stringify(chat.messages[i]))) {
-          const id = crypto.randomUUID();
-          chats.set(id,{...chat,id});
-        } else if (!old || chat.messages.length >= old.messages.length) chats.set(chat.id,chat);
-      }
-      const tasks = new Map(payload.data.tasks.map(task=>[task.id,task]));
-      for (const task of data.tasks) {
-        const old = tasks.get(task.id);
-        tasks.set(task.id,old ? {...task,done:task.done||old.done,notified:task.notified||old.notified} : task);
-      }
-      merged.chats = [...chats.values()];
-      merged.tasks = [...tasks.values()];
+    const response = await fetch("/api/history",{cache:"no-store"});
+    const payload = await response.json();
+    if (!response.ok) throw Error(payload.error);
+    if (!by("sync").checked) return;
+    const merged = mergeHistory(data,payload.data);
+    data = merged;
+    localStorage.setItem(storageKey,JSON.stringify(data));
+    drawChat(); drawTasks();
+    if (JSON.stringify(merged) !== JSON.stringify(payload.data) &&
+        (merged.chats.some(chat=>chat.messages.length) || merged.tasks.length)) {
+      const saved = await fetch("/api/history",{method:"PUT",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({data:merged,sha:payload.sha})});
+      if (saved.status === 409) throw Error("History changed on another device. Toggle sync on again to retry.");
+      if (!saved.ok) throw Error((await saved.json()).error);
     }
-    const sent = await fetch("/api/history",{method:"PUT",headers,body:JSON.stringify({data:merged,sha:payload.sha})});
-    if (!sent.ok) throw Error((await sent.json()).error);
-    if (phase !== "thinking" && initial === JSON.stringify(data)) {
-      data=merged; save(); drawChat(); drawTasks();
+    note.textContent = "Synced to your private GitHub history.";
+  } catch (error) { note.textContent = error.message || "Sync interrupted. Your chats stay on this device."; }
+  finally {
+    syncing = false;
+    const pendingSync = syncAgain;
+    syncAgain = false;
+    if (pendingSync) queueSync();
+  }
+}
+async function loadAccount() {
+  try {
+    const response = await fetch("/api/account",{cache:"no-store"});
+    if (!response.ok) return;
+    const session = await response.json();
+    account = session.account;
+    cloudAvailable = session.storage;
+    if (account) {
+      storageKey += ":"+account.id;
+      data = readData();
+      by("account-status").textContent = (account.role === "admin" ? "Admin · " : "")+account.login;
+      by("account-status").hidden = false;
+      by("account-login").hidden = true;
+      by("account-logout").hidden = false;
+      by("sync-choice").hidden = !cloudAvailable;
+      by("sync").checked = cloudAvailable && localStorage.getItem(storageKey+":cloud") === "yes";
+      by("sync-status").textContent = cloudAvailable ? "Sync is optional. Each account has its own encrypted history." : "Private GitHub storage is awaiting configuration.";
+      if (account.role === "admin") by("headline").textContent = "Hello, Prakash.";
+      drawChat(); drawTasks(); queueSync();
+    } else if (!session.enabled) {
+      by("account-login").onclick = event => {
+        event.preventDefault();
+        by("history").hidden = false;
+        by("history-button").setAttribute("aria-expanded","true");
+        by("sync-status").textContent = "GitHub sign-in is awaiting setup. Guest chat is available.";
+      };
     }
-    input.value="";
-    backupKey=key;
-    note.textContent="Synced to your private GitHub repository.";
-  } catch(error) { note.textContent=error.message || "GitHub sync unavailable."; }
-  finally { button.disabled=false; }
+    if (new URLSearchParams(location.search).has("signin")) {
+      by("history").hidden = false;
+      by("sync-status").textContent = "GitHub sign-in didn’t finish. Please try again.";
+    }
+  } catch {}
+}
+by("sync").onchange = () => {
+  if (!account || !cloudAvailable) return;
+  localStorage.setItem(storageKey+":cloud",by("sync").checked ? "yes" : "no");
+  if (by("sync").checked) queueSync();
+  else {
+    clearTimeout(syncTimer);
+    by("sync-status").textContent = "Sync paused. Existing backups remain in GitHub.";
+  }
+};
+by("account-logout").onclick = async () => {
+  clearTimeout(syncTimer);
+  try {
+    const result = await fetch("/api/account?action=logout",{method:"POST"});
+    if (!result.ok) throw Error();
+    location.replace("/");
+  } catch { by("account-status").textContent = "Sign-out failed. Try again."; }
+};
+by("voice-welcome").onclick = () => {
+  if (!powered || phase === "speaking" || phase === "thinking") return;
+  awake = true;
+  void speakThenListen(welcomeText(),account?.role === "admin" ? "Tanglish" : "English");
+  void beginVoice();
 };
 by("power").onclick = () => {
   powered = !powered;
@@ -479,5 +562,5 @@ by("mute").textContent=muted ? "Unmute replies" : "Mute replies";
 by("mute").setAttribute("aria-pressed",String(muted));
 by("power").textContent=powered ? "Power on" : "Power off";
 by("power").setAttribute("aria-pressed",String(powered));
-if (powered) {idle();void beginVoice();} else status("off","Turn power on when you’re ready.");
+if (powered) {idle(greeting);void loadAccount().finally(beginVoice);} else {status("off","Turn power on when you’re ready.");void loadAccount();}
 setInterval(checkReminders, 5000);
