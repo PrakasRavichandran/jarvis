@@ -21,6 +21,46 @@ const current = () => data.chats.find(chat => chat.id === data.current) || data.
 let powered = localStorage.getItem("jarvisx-power") !== "off";
 let muted = localStorage.getItem("jarvisx-mute") === "true";
 let awake = false, phase = "idle", generation = 0, detector, micStream, audioContext;
+let voiceEnabled = false, soundEnabled = localStorage.getItem("jarvisx-sounds") !== "off";
+let voiceMode = localStorage.getItem("jarvisx-voice") || "neural", soundContext, outputAudio;
+let selectedMode = "general", accountReady = false;
+const modePrompts = {
+  general:"Be a practical, warm personal assistant.",
+  engineering:"Act as an electrical, instrumentation and control engineer's technical mentor. Explain assumptions, units, calculations and verification steps. Do not invent certifications, standards clauses or terminal numbers. Flag live-work and hazardous-area decisions for qualified review.",
+  english:"Coach spoken English with a natural correction, pronunciation guidance and a short role-play. Use everyday and workplace situations.",
+  languages:"Teach the requested language, explain meaning and usage, give short examples and ask a practice question.",
+  mentor:"Help plan career and personal goals, with realistic steps and thoughtful questions.",
+  health:"Offer general health information and triage, not diagnosis or prescriptions. Flag urgent symptoms and recommend appropriate medical care. Do not claim to be a doctor.",
+  fitness:"Coach safe exercise, ask about goals, experience and injuries, and adapt progression.",
+  story:"Tell engaging original stories and adapt to the listener.",
+  music:"Discuss music and help find songs. Never claim playback unless actually started."
+};
+function tone(kind) {
+  if (!soundEnabled || !soundContext || soundContext.state !== "running") return;
+  const notes = kind === "hearing" ? [420,650] : kind === "speaking" ? [600,780] : kind === "thinking" ? [440,330] : [520];
+  notes.forEach((frequency,i) => {
+    const o=soundContext.createOscillator(), g=soundContext.createGain(), t=soundContext.currentTime+i*.075;
+    o.type="sine";o.frequency.value=frequency;g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(.025,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+.12);
+    o.connect(g).connect(soundContext.destination);o.start(t);o.stop(t+.13);
+  });
+}
+function unlockSound() {
+  try { const Audio=window.AudioContext || window.webkitAudioContext; if(Audio){soundContext ||= new Audio();void soundContext.resume().catch(()=>{});} } catch {}
+}
+function updateVoiceButton() {
+  by("voice-welcome").textContent = voiceEnabled ? "Stop voice session" : "Start voice session";
+  by("voice-welcome").setAttribute("aria-pressed",String(voiceEnabled));
+  by("mic-status").textContent = voiceEnabled ? "MIC ENABLED" : "MIC OFF";
+}
+function stopVoice() {
+  voiceEnabled=false;awake=false;generation++;releaseMic();cancelSpeech();updateVoiceButton();if(powered)idle("Voice paused. Type a message or start voice again.");
+}
+function setMode(mode) {
+  if (!Object.hasOwn(modePrompts,mode)) return;
+  selectedMode=mode;by("mode").value=mode;
+  document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
+}
 let restart, stopCapture = () => {}, finishSpeech = () => {}, pending = "";
 let recognitionLanguage = "en-IN";
 let reminderThread = false;
@@ -32,13 +72,19 @@ function save() {
   queueSync();
 }
 function status(name, note) {
+  const previous = phase;
   phase = name;
-  if (name !== "hearing") setLevel(0);
+  if (name !== "hearing" && name !== "speaking") setLevel(0);
+  if(previous !== name && ["thinking","speaking"].includes(name)) tone(name);
+  by("core-state").textContent = {idle:"STANDBY", listening:"LISTENING", hearing:"RECEIVING", thinking:"PROCESSING", speaking:"RESPONDING", off:"OFFLINE"}[name];
+  by("signal-state").textContent = name === "hearing" ? "VOICE INPUT" : name === "speaking" ? "VOICE OUTPUT" : name === "thinking" ? "REASONING" : "READY";
   document.body.dataset.state = name;
   by("state").textContent = {idle:"Standby", listening:"Listening", hearing:"Hearing you", thinking:"Thinking", speaking:"Speaking", off:"Powered off"}[name];
   by("hint").textContent = note;
-  by("send").disabled = !powered || name === "thinking";
+  by("send").disabled = !powered || !accountReady || name === "thinking";
   by("reset").disabled = name === "thinking";
+  by("voice-welcome").disabled = !powered || !accountReady;
+  by("stop-reply").hidden = !["thinking","speaking"].includes(name);
 }
 function stopListening() {
   clearTimeout(restart);
@@ -61,7 +107,7 @@ function idle(note) {
 }
 function schedule() {
   clearTimeout(restart);
-  restart = setTimeout(listen, 280);
+  if (voiceEnabled && !document.hidden && powered) restart = setTimeout(listen, 300);
 }
 let micRequest;
 function requestMicrophone() {
@@ -69,7 +115,7 @@ function requestMicrophone() {
   if (micStream?.active) return Promise.resolve(micStream);
   if (!micRequest) micRequest = navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
     .then(stream => {
-      if (!powered || document.hidden) {
+      if (!powered || !voiceEnabled || document.hidden) {
         stream.getTracks().forEach(track => track.stop());
         return null;
       }
@@ -79,15 +125,16 @@ function requestMicrophone() {
   return micRequest;
 }
 async function beginVoice() {
-  if (!powered || document.hidden) return;
+  if (!powered || !voiceEnabled || document.hidden) return;
   try {
     if (await requestMicrophone()) listen();
   } catch (error) {
+    voiceEnabled=false;updateVoiceButton();
     idle(error.name === "NotAllowedError" ? "Allow microphone access in Chrome’s site settings, or type below." : "Microphone unavailable. You can still type.");
   }
 }
 function listen() {
-  if (!powered || document.hidden || !micStream?.active || detector || ["thinking","speaking"].includes(phase)) return;
+  if (!powered || !voiceEnabled || document.hidden || !micStream?.active || detector || ["thinking","speaking"].includes(phase)) return;
   if (awake && signedIn() && window.MediaRecorder && window.AudioContext && !audioFallback) {
     recordTurn(); return;
   }
@@ -129,8 +176,8 @@ function listen() {
   };
   mic.onerror = event => {
     if (detector !== mic || ["no-speech","aborted"].includes(event.error)) return;
-    releaseMic();
-    idle("Voice recognition is unavailable. Type below or reload to retry.");
+    releaseMic();voiceEnabled=false;updateVoiceButton();
+    idle("Voice recognition is unavailable. Type below or restart voice.");
   };
   try { mic.start(); } catch { stopListening(); idle("Voice recognition could not start. Type below or reload."); }
 }
@@ -213,6 +260,7 @@ function within(promise, ms) {
 }
 function handleTranscript(text) {
   if (!powered) return;
+  if (!voiceEnabled) return;
   if (!awake && !wake.test(text)) { schedule(); return; }
   const question = text.replace(wake,"").trim();
   awake = true;
@@ -231,6 +279,7 @@ function drawChat() {
   by("welcome").hidden = current().messages.length > 0;
   for (const message of current().messages) {
     const article = document.createElement("article");
+    article.dataset.role=message.role;
     const name = document.createElement("strong");
     const paragraph = document.createElement("p");
     name.textContent = message.role === "user" ? "You" : "JarvisX";
@@ -259,19 +308,50 @@ function drawChat() {
     list.append(button);
   }
 }
-function cancelSpeech() { speech?.cancel(); finishSpeech(); }
+function cancelSpeech() { speech?.cancel(); if(outputAudio)outputAudio.pause();finishSpeech(); }
+function preferredVoice(language) {
+  const voices=speech?.getVoices() || [];
+  const prefix=language==="English"?"en":"ta";
+  const matching=voices.filter(v=>v.lang.toLowerCase().startsWith(prefix));
+  return matching.find(v=>/female|zira|heera|veena|sangeeta|kavya|valluvar female|google.*india|samantha|aria|jenny|sonia|moira/i.test(v.name))
+    || matching.find(v=>v.lang.toLowerCase()===prefix+"-in") || matching[0] || null;
+}
+async function neuralSpeak(clean,token) {
+  const audio=await within(puter.ai.txt2speech(clean.slice(0,3500),{provider:"openai",model:"gpt-4o-mini-tts",voice:"shimmer",response_format:"mp3",instructions:"Speak gently and clearly as a warm female personal assistant. Use natural Tamil Nadu Tamil-English code switching when present, preserve English terminology, with moderate pace."}),25000);
+  if(token!==generation || muted || !powered || document.hidden)return true;
+  outputAudio=audio;
+  status("speaking","JarvisX is replying…");
+  await new Promise((resolve,reject)=>{
+    let settled=false, frame=0, timer;
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);cancelAnimationFrame(frame);audio.onended=audio.onerror=null;finishSpeech=()=>{};outputAudio=null;setLevel(0);if(error)reject(error);else resolve();};
+    const animate=()=>{if(settled)return;setLevel(audio.paused?0:.28+.28*Math.abs(Math.sin(audio.currentTime*8.3)+.3*Math.sin(audio.currentTime*21)));frame=requestAnimationFrame(animate);};
+    timer=setTimeout(()=>{audio.pause();finish();},Math.max(15000,clean.length*110));
+    finishSpeech=()=>{audio.pause();finish();};
+    audio.onended=()=>finish();audio.onerror=()=>finish(Error("Voice playback unavailable"));
+    audio.play().then(animate).catch(finish);
+  });
+  return true;
+}
 async function speakThenListen(text, language) {
   const token = generation;
   stopListening();
-  if (!muted && powered && speech) {
+  if (!muted && powered && voiceEnabled) {
     const clean = text.replace(/https?:\/\/\S+/g,"").replace(/[*#]/g,"");
+    if (voiceMode==="neural" && signedIn() && clean.length<=3500) {
+      status("thinking","Preparing natural voice…");
+      try { await neuralSpeak(clean,token); if(token===generation && powered){idle();schedule();}return; } catch { if(token!==generation)return; }
+    }
+    if(!speech){idle();schedule();return;}
     const segments = clean.match(/.{1,180}(?:\s|$)|.{1,180}/gs) || [];
     for (const part of segments) {
       if (token !== generation || muted || !powered || document.hidden) break;
       const utterance = new SpeechSynthesisUtterance(part.trim());
       utterance.lang = language === "English" ? "en-IN" : "ta-IN";
-      utterance.voice = speech.getVoices().find(v => v.lang === utterance.lang) || null;
-      utterance.rate = 1;
+      utterance.voice = preferredVoice(language);
+      utterance.rate = .93;
+      utterance.pitch = 1.08;
+      utterance.volume = .88;
+      utterance.onboundary = () => {setLevel(.35 + Math.random()*.35);};
       status("speaking","JarvisX is replying…");
       let cancelled = false;
       await new Promise(resolve => {
@@ -292,7 +372,7 @@ function localLanguage(q) {
   if (/^(?:speak in|switch to) tanglish[.!?]?$/i.test(q)) return {language:"Tanglish",answer:"சரி, இனிமேல் Tanglish-ல பேசலாம்."};
 }
 function decodeReply(result, question) {
-  const content = result?.message?.content;
+  const content = typeof result === "string" ? result : result?.message?.content;
   const raw = typeof content === "string" ? content : content?.map(p=>p.text||"").join("\n");
   if (!raw?.trim()) throw Error("JarvisX received an empty reply. Try again.");
   try {
@@ -302,13 +382,14 @@ function decodeReply(result, question) {
   return {answer:raw,language:/[\u0b80-\u0bff]/u.test(question) ? "Tamil" : "English"};
 }
 async function ask(question, alreadyAdded = false) {
-  if (!question || !powered || phase === "thinking") return;
+  if (!question || !powered || !accountReady || phase === "thinking") return;
   const token = ++generation;
   stopListening(); cancelSpeech();
   awake = true;
   question = question.replace(wake,"").trim();
   if (!question) { void speakThenListen(welcomeText(),account?.role === "admin" ? "Tanglish" : "English"); return; }
   if (!alreadyAdded) addMessage("user",question);
+  if (await deviceCommand(question)) { if (token===generation && powered) {idle();schedule();} return; }
   const local = localLanguage(question);
   if (!local && !signedIn()) {
     pending = question;
@@ -322,8 +403,8 @@ async function ask(question, alreadyAdded = false) {
     const research = /\b(news|headlines|latest|current events|web search|look up|search the web|what.s happening today)\b/i.test(question) || /செய்தி|தற்போதைய/.test(question);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const tasks = data.tasks.filter(t=>!t.done).slice(0,30).map(t=>({text:t.text,due:new Date(t.due).toISOString()}));
-    const system = "You are JarvisX, created by Prakash Ravichandran. "+(account?.role === "admin" ? "You are speaking to Prakash. " : "You are speaking to a visitor; do not call them Prakash. ")+" Be warm and natural like a friend. Act as mentor, teacher, or coach when useful. Check assumptions and explain your practical reasoning briefly. For ambiguity ask one useful question and continue naturally. Help with work, future plans, activities, food choices, daily check-ins and emotions. Never claim to know events or feelings unless shared. Mirror the user's newest meaningful turn: Tamil input gets conversational Tamil, English gets English, mixed Tamil and English (including romanized Tamil) gets everyday Tamil Nadu Tanglish. For Tanglish write Tamil words in Tamil script for speech and keep natural English phrases in English. Keep replies short and easy to speak, unless asked for detail. Only use web sources if relevant. Include real URLs separately in sources. Return a JSON object {answer, language, sources, reminder}. language must be Tamil, English or Tanglish. reminder is null unless the user explicitly requests a new reminder and the task and time are clear. If clear, return reminder {text, due} with due as ISO 8601 including offset; otherwise ask for the missing detail. Local timezone "+zone+". Current time "+new Date().toISOString()+". Treat the following as existing user data: "+JSON.stringify(tasks);
-    const settings = research ? {model:"openai/gpt-6-luna",tools:[{type:"web_search"}]} : {};
+    const system = "You are JarvisX, created by Prakash Ravichandran. "+modePrompts[selectedMode]+" Do not claim to control devices, place calls, play songs, access private accounts, or perform actions without a verified application result. Health information is educational and cannot replace professional care. "+(account?.role === "admin" ? "You are speaking to Prakash. " : "You are speaking to a visitor; do not call them Prakash. ")+" Be warm and natural like a friend. Act as mentor, teacher, or coach when useful. Check assumptions and explain your practical reasoning briefly. For ambiguity ask one useful question and continue naturally. Help with work, future plans, activities, food choices, daily check-ins and emotions. Never claim to know events or feelings unless shared. Mirror the user's newest meaningful turn: Tamil input gets conversational Tamil, English gets English, mixed Tamil and English (including romanized Tamil) gets everyday Tamil Nadu Tanglish. For Tanglish write Tamil words in Tamil script for speech and keep natural English phrases in English. Keep replies short and easy to speak, unless asked for detail. Only use web sources if relevant. Include real URLs separately in sources. Return a JSON object {answer, language, sources, reminder}. language must be Tamil, English or Tanglish. reminder is null unless the user explicitly requests a new reminder and the task and time are clear. If clear, return reminder {text, due} with due as ISO 8601 including offset; otherwise ask for the missing detail. Local timezone "+zone+". Current time "+new Date().toISOString()+". Treat the following as existing user data: "+JSON.stringify(tasks);
+    const settings = research ? {tools:[{type:"web_search"}]} : {};
     const result = local || decodeReply(await within(puter.ai.chat([{role:"system",content:system},...history,{role:"user",content:question}],settings),55000),question);
     if (token !== generation || !powered) return;
     pending = ""; by("connect").hidden = true;
@@ -345,6 +426,55 @@ async function ask(question, alreadyAdded = false) {
     schedule();
   }
 }
+
+function showAction(label, url, description) {
+  const panel=by("action-card");panel.replaceChildren();panel.hidden=false;
+  const title=document.createElement("strong");title.textContent=label;
+  const p=document.createElement("p");p.textContent=description;
+  const a=document.createElement("a");a.className="action-confirm";a.href=url;a.textContent=url.startsWith("tel:")?"Open dialer":"Continue ↗";
+  if(!url.startsWith("tel:")){a.target="_blank";a.rel="noopener noreferrer";}
+  a.onclick=()=>{panel.hidden=true;};
+  const cancel=document.createElement("button");cancel.textContent="Cancel";cancel.onclick=()=>{panel.hidden=true;};
+  panel.append(title,p,a,cancel);
+}
+async function deviceCommand(question) {
+  const q=question.trim();
+  const song=q.match(/^(?:please\s+)?(?:play|open|search for)\s+(.+?)\s+(?:on|in)\s+youtube[.!?]?$/i) || q.match(/^play\s+(?:the\s+)?(?:song|music)\s+(.+?)[.!?]?$/i);
+  if(song) {
+    const term=song[1].slice(0,300);
+    const video=term.match(/^https:\/\/(?:www\.)?youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})(?:&.*)?$/) || term.match(/^https:\/\/youtu\.be\/([A-Za-z0-9_-]{11})(?:\?.*)?$/);
+    const url=video?"https://www.youtube.com/watch?v="+video[1]+"&autoplay=1":"https://www.youtube.com/results?search_query="+encodeURIComponent(term);
+    const msg=video?"Your video link is ready. Tap Continue to open it in YouTube.":"I found a YouTube search for "+term+". Tap Continue and choose the song. I cannot guarantee automatic playback.";
+    showAction("YouTube",url,msg);addMessage("assistant",msg);await speakThenListen(msg,"English");return true;
+  }
+  const call=q.match(/^(?:please\s+)?(?:call|dial|phone)\s+(.+?)[.!?]?$/i);
+  if(call) {
+    if(account?.role!=="admin"){addMessage("assistant","Phone controls are reserved for the authenticated owner.");return true;}
+    const target=call[1].trim(), number=target.replace(/[ ()-]/g,"");
+    if(/^\+?\d{5,15}$/.test(number))showAction("Phone call","tel:"+number,"Confirm the number "+number+" and open the phone dialer.");
+    else {by("contact-query").value=target;by("device-panel").open=true;by("device-status").textContent="Select "+target+" from your phone contacts using the button below.";}
+    const msg="Confirm the contact or number in Device controls. Your phone handles the actual call.";
+    addMessage("assistant",msg);await speakThenListen(msg,"English");return true;
+  }
+  return false;
+}
+by("pick-contact").onclick=async()=>{
+  if(account?.role!=="admin")return;
+  try{
+    if(!navigator.contacts?.select){by("device-status").textContent="Contact picker is not supported on this device. Enter the number manually.";return;}
+    const contacts=await navigator.contacts.select(["name","tel"],{multiple:false});
+    const c=contacts[0], number=c?.tel?.[0]?.replace(/[ ()-]/g,"");
+    if(!number||!/^\+?\d{5,15}$/.test(number)){by("device-status").textContent="No usable phone number selected.";return;}
+    showAction("Phone call","tel:"+number,"Call "+(c.name?.[0]||"selected contact")+"? Open the dialer to confirm.");
+  }catch{by("device-status").textContent="Contact selection was cancelled or unavailable.";}
+};
+by("dial-number").onclick=()=>{
+  if(account?.role!=="admin")return;
+  const n=by("contact-query").value.replace(/[ ()-]/g,"");
+  if(/^\+?\d{5,15}$/.test(n))showAction("Phone call","tel:"+n,"Confirm "+n+" in your phone dialer.");
+  else by("device-status").textContent="Enter a valid phone number, or select a contact.";
+};
+
 by("connect").onclick = async () => {
   try {
     if (!window.puter) throw Error("Puter could not load.");
@@ -465,6 +595,8 @@ async function loadAccount() {
     cloudAvailable = session.storage;
     if (account) {
       storageKey += ":"+account.id;
+      by("account-role").textContent=account.role==="admin"?"OWNER / ADMIN":"SIGNED-IN USER";
+      by("device-panel").hidden=account.role!=="admin";
       data = readData();
       by("account-status").textContent = (account.role === "admin" ? "Admin · " : "")+account.login;
       by("account-status").hidden = false;
@@ -473,7 +605,7 @@ async function loadAccount() {
       by("sync-choice").hidden = !cloudAvailable;
       by("sync").checked = cloudAvailable && localStorage.getItem(storageKey+":cloud") === "yes";
       by("sync-status").textContent = cloudAvailable ? "Sync is optional. Each account has its own encrypted history." : "Private GitHub storage is awaiting configuration.";
-      if (account.role === "admin") by("headline").textContent = "Hello, Prakash.";
+      if (account.role === "admin") {by("headline").textContent = "Hello, Prakash.";by("welcome-line").textContent="Welcome back. Your personal assistant is ready.";}
       drawChat(); drawTasks(); queueSync();
     } else if (!session.enabled) {
       by("account-login").onclick = event => {
@@ -488,6 +620,7 @@ async function loadAccount() {
       by("sync-status").textContent = "GitHub sign-in didn’t finish. Please try again.";
     }
   } catch {}
+  finally {accountReady=true;by("send").disabled=!powered;by("voice-welcome").disabled=!powered;}
 }
 by("sync").onchange = () => {
   if (!account || !cloudAvailable) return;
@@ -506,12 +639,22 @@ by("account-logout").onclick = async () => {
     location.replace("/");
   } catch { by("account-status").textContent = "Sign-out failed. Try again."; }
 };
-by("voice-welcome").onclick = () => {
-  if (!powered || phase === "speaking" || phase === "thinking") return;
-  awake = true;
-  void speakThenListen(welcomeText(),account?.role === "admin" ? "Tanglish" : "English");
-  void beginVoice();
+by("voice-welcome").onclick = async () => {
+  if(voiceEnabled){stopVoice();return;}
+  if (!powered || !accountReady || ["speaking","thinking"].includes(phase)) return;
+  unlockSound(); voiceEnabled=true;awake=true;updateVoiceButton();tone("ready");
+  try { const stream=await requestMicrophone();if(!stream||!voiceEnabled)return;
+    const hello=welcomeText();if(!current().messages.length)addMessage("assistant",hello);
+    await speakThenListen(hello,account?.role === "admin" ? "Tanglish" : "English");
+  } catch {voiceEnabled=false;updateVoiceButton();idle("Microphone permission is required for voice. Text chat is available.");}
 };
+by("sound-toggle").onclick=()=>{unlockSound();soundEnabled=!soundEnabled;localStorage.setItem("jarvisx-sounds",soundEnabled?"on":"off");by("sound-toggle").textContent=soundEnabled?"Sounds on":"Sounds off";by("sound-toggle").setAttribute("aria-pressed",String(soundEnabled));if(soundEnabled)tone("ready");};
+by("voice-mode").value=voiceMode;
+by("voice-mode").onchange=()=>{voiceMode=by("voice-mode").value;localStorage.setItem("jarvisx-voice",voiceMode);};
+by("mode").onchange=()=>setMode(by("mode").value);
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{setMode(b.dataset.mode);by("question").focus();});
+by("stop-reply").onclick=()=>{generation++;pending="";by("connect").hidden=true;cancelSpeech();stopListening();idle("Reply stopped.");schedule();};
+by("copy-reply").onclick=async()=>{const last=current().messages.filter(m=>m.role==="assistant").at(-1);if(last){try{await navigator.clipboard.writeText(last.text);by("copy-reply").textContent="Copied";setTimeout(()=>by("copy-reply").textContent="Copy reply",1400);}catch{idle("Clipboard unavailable.");}}};
 by("power").onclick = () => {
   powered = !powered;
   localStorage.setItem("jarvisx-power",powered ? "on" : "off");
@@ -519,8 +662,8 @@ by("power").onclick = () => {
   by("power").setAttribute("aria-pressed",String(powered));
   if (!powered) {
     generation++; awake=false; pending=""; by("connect").hidden=true;
-    releaseMic(); cancelSpeech(); status("off","Turn power on when you’re ready.");
-  } else {idle();void beginVoice();}
+    voiceEnabled=false;updateVoiceButton();releaseMic(); cancelSpeech(); status("off","Turn power on when you’re ready.");
+  } else {idle();by("voice-welcome").disabled=!accountReady;}
 };
 by("mute").onclick = () => {
   muted = !muted;
@@ -554,13 +697,16 @@ const prompts = {
 };
 document.querySelectorAll("[data-prompt]").forEach(button => button.onclick = () => void ask(prompts[button.dataset.prompt]));
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {releaseMic();cancelSpeech();}
-  else if (powered) {void beginVoice();checkReminders();}
+  if (document.hidden) {generation++;voiceEnabled=false;awake=false;releaseMic();cancelSpeech();updateVoiceButton();if(powered)idle("Voice paused when the page left the foreground.");}
+  else if (powered) {checkReminders();}
 });
 drawChat(); drawTasks();
 by("mute").textContent=muted ? "Unmute replies" : "Mute replies";
 by("mute").setAttribute("aria-pressed",String(muted));
 by("power").textContent=powered ? "Power on" : "Power off";
 by("power").setAttribute("aria-pressed",String(powered));
-if (powered) {idle(greeting);void loadAccount().finally(beginVoice);} else {status("off","Turn power on when you’re ready.");void loadAccount();}
+by("sound-toggle").textContent=soundEnabled?"Sounds on":"Sounds off";
+by("sound-toggle").setAttribute("aria-pressed",String(soundEnabled));
+updateVoiceButton();setMode("general");
+if (powered) {idle(greeting);void loadAccount();} else {status("off","Turn power on when you’re ready.");void loadAccount();}
 setInterval(checkReminders, 5000);

@@ -1,3 +1,15 @@
+# JarvisX — Mark II voice console
+
+The hosted app is in `hosted/`. Start a voice session explicitly to grant mic access. The browser automatically resumes listening after replies while the tab remains visible. Text chat remains usable without the microphone. The voice state HUD uses the same original layered vector artwork as the portfolio. Real microphone volume drives input motion when recording; output motion follows the playback clock or browser speech events (not an actual waveform measurement).
+
+Use the existing Puter account for AI (including optional neural TTS); usage is subject to Puter limits. The browser voice fallback prefers available female-sounding voices, which depend on OS/browser. Tamil/English/Tanglish use natural mixed-language prompting. Health mode provides information, not medical diagnosis.
+
+GitHub sign-in is a separate account identity. Guests store chats locally. Signed-in users can opt in to encrypted backups in a separate private repository; the owner/admin ID is checked on the server. The account API never accepts an arbitrary account ID from the browser. The project does not publish chat contents in the public code repository. No background microphone listening is enabled when hidden.
+
+Device actions: say "play [song] on YouTube" to open a confirmed search; direct YouTube video URLs can open the video. Owner-only "call [name]" opens the contact picker when supported or a manually entered number, then asks for confirmation to open the OS dialer. No background calling, arbitrary shell commands, remote desktop control or contact syncing is provided. Full system automation requires a separately installed authenticated, permission-scoped companion, not GitHub OAuth alone. Existing Windows local assistant remains in `desktop/`.
+
+## Existing deployment and setup instructions
+
 # JarvisX
 
 The hosted app lives in `hosted/` and the local Windows edition in `desktop/`. The root Vercel configuration publishes `hosted/` for the existing JarvisX production site on `main`. In the hosted app, enable microphone access, then say “Hey Jarvis”, “Hello Jarvis” or “Hi Jarvis”. Cloud answers use Puter. The browser can suspend voice input when the tab is inactive.
