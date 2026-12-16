@@ -2,7 +2,7 @@
 
 Open the console to request microphone permission. After saying “Hello Jarvis”, subsequent turns are hands-free while the page is visible. The microphone stops in the background or if disabled in Workspace. Some browsers require one interaction to unlock sound playback. If the first wake phrase is not heard, allow microphone access and use the console in Chrome or Edge. Puter sign-in may be required for AI replies and multilingual audio transcription.
 
-The separate /workspace.html page contains account, conversation history, reminders, voice settings and owner device controls. Language and assistant role are inferred each turn. Signed-in users may enable automatic encrypted GitHub backups in Workspace. No private chats are stored in the public source repository. The browser remains the fallback when cloud sync is unavailable. Reminders run while JarvisX is open, not when the site is closed.
+The separate /workspace.html page contains account, conversation history, reminders, voice settings and owner device controls. Language and assistant role are inferred each turn. The authenticated owner has automatic encrypted GitHub backups enabled by default when storage is configured; other signed-in users may opt in, and all users may disable sync in Workspace. No private chats are stored in the public source repository. The browser remains the fallback when cloud sync is unavailable. Reminders run while JarvisX is open, not when the site is closed.
 
 Voice recording uses a bounded adaptive turn detector and browser recognition fallback. The app is turn-based, not a full-duplex background assistant.
 

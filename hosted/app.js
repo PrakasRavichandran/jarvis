@@ -27,7 +27,7 @@ let accountReady = false;
 const workspacePage = document.body.dataset.page === "workspace";
 let autoVoice = localStorage.getItem("jarvisx-auto-voice") !== "off";
 let lastLanguage = "English";
-let audioFallbackUntil = 0;
+let audioFallbackUntil = 0, voiceRecoveryCount = 0;
 const assistantStyle = "Choose the role automatically from context. Be a natural friend, technical mentor, language teacher, career guide, and practical fitness or food coach as appropriate. For technical work give units, assumptions and verification, never invent safety certifications. For health provide general education and triage, not diagnosis or prescriptions. Ask a useful clarification when something important is missing. Do not interrogate or ask a question after every answer. When the user shares their day, goals, plans or emotions, respond naturally and ask a relevant follow-up when helpful. Never imply that you have access to their surroundings, activities or private information unless they shared it. Keep ordinary spoken replies concise.";
 function tone(kind) {
   if (!soundEnabled || !soundContext || soundContext.state !== "running") return;
@@ -135,7 +135,7 @@ function listen() {
   if (awake && signedIn() && window.MediaRecorder && (window.AudioContext || window.webkitAudioContext) && Date.now() >= audioFallbackUntil) {
     recordTurn(); return;
   }
-  if (!Recognition) { idle("Browser voice input unavailable. You can still type."); return; }
+  if (!Recognition) { idle("Wake-word recognition is unavailable in this browser. Try Chrome or Edge, or type a message to begin."); return; }
   const mic = new Recognition();
   let interim = "", finalize, watchdog, hardLimit, submitted = false;
   mic.lang = awake ? recognitionLanguage : "en-IN";
@@ -157,6 +157,7 @@ function listen() {
   stopCapture=()=>{clearTimeout(finalize);clearTimeout(watchdog);clearTimeout(hardLimit);};
   hardLimit=setTimeout(complete,16000);
   mic.onstart = () => {
+    voiceRecoveryCount=0;
     if (detector === mic) status("listening",awake ? "Go ahead. Speak naturally." : "Say “Hey Jarvis”, “Hello Jarvis” or “Hi Jarvis”.");
   };
   mic.onspeechend = stopAfterPause;
@@ -180,7 +181,7 @@ function listen() {
     }
     complete();
   };
-  try { mic.start(); } catch { stopListening();idle("Reconnecting voice…");schedule(); }
+  try { mic.start(); } catch { stopListening();voiceRecoveryCount++;if(voiceRecoveryCount>=3){releaseMic();voiceEnabled=false;updateVoiceButton();idle("Voice recognition could not restart. Reopen the console or check browser permissions.");}else{idle("Reconnecting voice…");restart=setTimeout(listen,900);} }
 }
 // A bounded turn detector: adaptive background floor, voiced-frame confirmation,
 // silence timeout, and an independent hard limit even in a noisy room.
@@ -354,12 +355,14 @@ async function speakThenListen(text, language) {
       try { await neuralSpeak(clean,token); if(token===generation && powered){idle();schedule();}return; } catch { if(token!==generation)return; }
     }
     if(!speech){idle();schedule();return;}
-    const segments = clean.match(/.{1,180}(?:\s|$)|.{1,180}/gs) || [];
+    const segments = (language==="Tanglish" ? clean.match(/[^\u0b80-\u0bff]+|[\u0b80-\u0bff\s]+/gu) : clean.match(/.{1,180}(?:\s|$)|.{1,180}/gs)) || [];
     for (const part of segments) {
       if (token !== generation || muted || !powered || !voiceEnabled || document.hidden) break;
+      if(!part.trim())continue;
       const utterance = new SpeechSynthesisUtterance(part.trim());
-      utterance.lang = language === "English" ? "en-IN" : "ta-IN";
-      utterance.voice = preferredVoice(language);
+      const spokenLanguage=language==="Tanglish" ? (/[\u0b80-\u0bff]/u.test(part)?"Tamil":"English") : language;
+      utterance.lang = spokenLanguage === "English" ? "en-IN" : "ta-IN";
+      utterance.voice = preferredVoice(spokenLanguage);
       utterance.rate = .93;
       utterance.pitch = 1.08;
       utterance.volume = .88;
@@ -497,7 +500,7 @@ by("connect").onclick = async () => {
     if (!window.puter) throw Error("Puter could not load.");
     await puter.auth.signIn();
     audioFallbackUntil=0;
-    if (pending) {const question=pending;pending="";await ask(question,true);} else schedule();
+    if (pending) {const question=pending;pending="";if(!workspacePage&&autoVoice&&!voiceEnabled)await startAutomaticVoice();await ask(question,true);} else schedule();
   } catch { idle("Sign-in did not finish. Try again when you’re ready."); }
 };
 
@@ -622,8 +625,9 @@ async function loadAccount() {
       by("account-login").hidden = true;
       by("account-logout").hidden = false;
       by("sync-choice").hidden = !cloudAvailable;
-      by("sync").checked = cloudAvailable && localStorage.getItem(storageKey+":cloud") === "yes";
-      by("sync-status").textContent = cloudAvailable ? "Enable once to automatically sync your conversations and reminders to encrypted private GitHub storage." : "Private GitHub storage is awaiting configuration.";
+      const savedSync=localStorage.getItem(storageKey+":cloud");
+      by("sync").checked = cloudAvailable && (savedSync==="yes" || (savedSync===null && account.role==="admin"));
+      by("sync-status").textContent = cloudAvailable ? (by("sync").checked?"Automatic encrypted GitHub backup is enabled.":"Enable once to automatically sync conversations and reminders to encrypted private GitHub storage.") : "Private GitHub storage is awaiting configuration.";
       if (account.role === "admin") {by("headline").textContent = "Hello, Prakash.";by("welcome-line").textContent="Welcome back. Your personal assistant is ready.";}
       drawChat(); drawTasks(); queueSync();
     } else if (!session.enabled) {
@@ -660,7 +664,7 @@ by("account-logout").onclick = async () => {
 };
 async function startAutomaticVoice() {
   if(workspacePage||!autoVoice||!powered||document.hidden||voiceEnabled)return;
-  voiceEnabled=true;awake=false;audioFallbackUntil=0;updateVoiceButton();
+  voiceEnabled=true;awake=false;audioFallbackUntil=0;voiceRecoveryCount=0;updateVoiceButton();
   await beginVoice();
 }
 by("voice-welcome").onclick=async()=>{
@@ -704,7 +708,7 @@ by("reset").onclick = () => {
 };
 document.querySelector("form").onsubmit = event => {
   event.preventDefault();
-  if (phase === "thinking" || !powered) return;
+  if (phase === "thinking" || !powered || !accountReady) return;
   const text = by("question").value.trim();
   if (text) {by("question").value="";void ask(text);}
 };
@@ -723,7 +727,7 @@ document.querySelectorAll("[data-prompt]").forEach(button => button.onclick = ()
 document.addEventListener("visibilitychange", () => {
   if(document.hidden && voiceEnabled){
     voiceEnabled=false;awake=false;releaseMic();cancelSpeech();updateVoiceButton();
-    if(phase!=="thinking"||by("hint").textContent==="Understanding your voice…"){generation++;idle("Voice paused while this page is hidden.");}
+    if(phase!=="thinking"||["Understanding your voice…","Preparing natural voice…"].includes(by("hint").textContent)){generation++;idle("Voice paused while this page is hidden.");}
   }else if(powered&&!document.hidden){checkReminders();if(autoVoice&&!workspacePage)void startAutomaticVoice();}
 
 });
