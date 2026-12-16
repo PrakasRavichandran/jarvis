@@ -174,14 +174,14 @@ async function listen(){
     instance=new window.JarvisSpeech.SpeechEngine({
       create:options=>window.vad.MicVAD.new(options),
       getStream:async()=>{const stream=await requestMicrophone();updateVoiceButton();return stream;},
-      onState:name=>{if(neuralEngine===instance&&voiceEnabled&&!document.hidden&&!transcriptionBusy)status(name,name==="hearing"?"Hearing you…":awake?"Listening…":"Say Hello Jarvis");},
+      onState:name=>{if(neuralEngine===instance&&voiceEnabled&&!document.hidden&&!transcriptionBusy&&!["thinking","speaking"].includes(phase))status(name,name==="hearing"?"Hearing you…":awake?"Listening…":"Say Hello Jarvis");},
       onLevel:setLevel,onTurn:blob=>{if(neuralEngine===instance)void transcribeTurn(blob);},
       onError:error=>{if(neuralEngine===instance)voiceFailure(error);}
     });neuralEngine=instance;
   }
   const engine=neuralEngine,task=within(engine.resume(),45000);voiceInit=task;
   try{await task;}catch(error){if(neuralEngine===engine)voiceFailure(error);}
-  finally{if(voiceInit===task)voiceInit=null;}
+  finally{if(voiceInit===task){voiceInit=null;if(neuralEngine===engine&&!engine.active&&voiceEnabled&&!transcriptionBusy&&["idle","listening"].includes(phase))schedule();}}
 }
 function within(promise, ms) {
   let timer;
@@ -590,11 +590,14 @@ async function loadAccount() {
         by("sync-status").textContent = "GitHub sign-in is awaiting setup. Guest chat is available.";
       };
     }
+    const gateNote=document.getElementById("owner-login-note");
+    if(gateNote&&!session.enabled)gateNote.textContent="GitHub OAuth is not configured on this deployment. The site owner must configure the production environment variables.";
     if (new URLSearchParams(location.search).has("signin")) {
       by("history").hidden = false;
       by("sync-status").textContent = new URLSearchParams(location.search).get("signin")==="denied"?"Only Prakash’s GitHub account is allowed to sign in as owner.":"GitHub sign-in didn’t finish. Please try again.";
+      if(gateNote)gateNote.textContent=by("sync-status").textContent;
     }
-  } catch {by("sync-status").textContent="Account service unavailable. Guest conversations stay on this device.";}
+  } catch {by("sync-status").textContent="Account service unavailable. Guest conversations stay on this device.";const note=document.getElementById("owner-login-note");if(note)note.textContent="Could not reach the GitHub authentication service.";}
   finally {accountReady=true;by("send").disabled=!powered;by("voice-welcome").disabled=!powered;}
 }
 by("sync").onchange = () => {
@@ -632,7 +635,7 @@ by("sound-toggle").onclick=()=>{unlockSound();soundEnabled=!soundEnabled;localSt
 by("voice-mode").value=selectedVoice;
 by("voice-mode").onchange=()=>chooseVoice(by("voice-mode").value);
 
-by("stop-reply").onclick=()=>{generation++;pending="";by("connect").hidden=true;cancelSpeech();stopListening();idle("Reply stopped.");schedule();};
+by("stop-reply").onclick=()=>{generation++;transcriptionBusy=false;pending="";by("connect").hidden=true;cancelSpeech();stopListening();idle("Reply stopped.");schedule();};
 by("copy-reply").onclick=async()=>{const last=current().messages.filter(m=>m.role==="assistant").at(-1);if(last){try{await navigator.clipboard.writeText(last.text);by("copy-reply").textContent="Copied";setTimeout(()=>by("copy-reply").textContent="Copy reply",1400);}catch{idle("Clipboard unavailable.");}}};
 by("power").onclick = () => {
   powered = !powered;
