@@ -11,7 +11,7 @@ module.exports = async function account(req,res) {
   }
   if (req.method !== "GET") return res.status(405).json({error:"Unsupported method."});
   if (!action) return res.status(200).json({account:identity(req),enabled:configured(),storage:storageConfigured()});
-  if (!configured()) return res.status(503).json({error:"GitHub sign-in is awaiting configuration."});
+  if (!configured()) return redirect("/admin.html?signin=setup");
   const callback = origin+"/api/account?action=callback";
   if (action === "login") {
     const state = crypto.randomBytes(24).toString("base64url");
@@ -26,7 +26,7 @@ module.exports = async function account(req,res) {
   const previous = decode(cookie(req,stateCookie));
   res.setHeader("Set-Cookie",setCookie(stateCookie,"",0));
   if (!previous || previous.state !== req.query.state || typeof req.query.code !== "string") {
-    return redirect("/?signin=failed");
+    return redirect("/admin.html?signin=failed");
   }
   try {
     const exchange = await fetch("https://github.com/login/oauth/access_token",{
@@ -50,6 +50,6 @@ module.exports = async function account(req,res) {
     res.setHeader("Set-Cookie",[setCookie(stateCookie,"",0),setCookie(sessionCookie,encode({id:String(user.id),login:user.login},lifetime),lifetime)]);
     return redirect("/admin.html");
   } catch {
-    return redirect("/?signin=failed");
+    return redirect("/admin.html?signin=failed");
   }
 };
