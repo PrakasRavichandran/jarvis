@@ -1,6 +1,6 @@
 # JarvisX — Mark II voice console
 
-The hosted app is in `hosted/`. Start a voice session explicitly to grant mic access. The browser automatically resumes listening after replies while the tab remains visible. Text chat remains usable without the microphone. The voice state HUD uses the same original layered vector artwork as the portfolio. Real microphone volume drives input motion when recording; output motion follows the playback clock or browser speech events (not an actual waveform measurement).
+The hosted app is in `hosted/`. Start a voice session explicitly to grant mic access. The browser automatically resumes listening after replies while the tab remains visible. Text chat remains usable without the microphone. The voice state HUD uses the same original layered vector artwork as the portfolio. Real microphone volume drives input motion when recording; blob-backed neural voice output uses Web Audio amplitude when available; remote audio and browser speech use playback-clock or speech-event animation.
 
 Use the existing Puter account for AI (including optional neural TTS); usage is subject to Puter limits. The browser voice fallback prefers available female-sounding voices, which depend on OS/browser. Tamil/English/Tanglish use natural mixed-language prompting. Health mode provides information, not medical diagnosis.
 

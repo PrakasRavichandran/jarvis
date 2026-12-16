@@ -103,7 +103,7 @@ function releaseMic() {
   audioContext = null;
 }
 function idle(note) {
-  status("idle",note || (awake ? "Go ahead. I’m listening for your next turn." : "Say “Hey Jarvis” or type below."));
+  status("idle",note || (!voiceEnabled ? "Type a message or start a voice session." : awake ? "Go ahead. I’m listening for your next turn." : "Say “Hey Jarvis” or type below."));
 }
 function schedule() {
   clearTimeout(restart);
@@ -219,12 +219,12 @@ async function recordTurn() {
         const result = await within(puter.ai.speech2txt(new Blob(chunks,{type:recorder.mimeType}),{
           response_format:"text", prompt:"Natural Tamil, English and Tamil-English code-switching from Tamil Nadu. Preserve the spoken mixed language. JarvisX."
         }),20000);
-        if (token !== generation || !powered) return;
+        if (token !== generation || !powered || !voiceEnabled) return;
         const transcript = typeof result === "string" ? result : result?.text;
         idle();
         if (transcript?.trim()) handleTranscript(transcript); else schedule();
       } catch {
-        if (token !== generation || !powered) return;
+        if (token !== generation || !powered || !voiceEnabled) return;
         audioFallback = true;
         idle("Cloud transcription interrupted. Switching to browser speech recognition.");
         schedule();
@@ -318,13 +318,16 @@ function preferredVoice(language) {
 }
 async function neuralSpeak(clean,token) {
   const audio=await within(puter.ai.txt2speech(clean.slice(0,3500),{provider:"openai",model:"gpt-4o-mini-tts",voice:"shimmer",response_format:"mp3",instructions:"Speak gently and clearly as a warm female personal assistant. Use natural Tamil Nadu Tamil-English code switching when present, preserve English terminology, with moderate pace."}),25000);
-  if(token!==generation || muted || !powered || document.hidden)return true;
+  if(token!==generation || muted || !powered || !voiceEnabled || document.hidden)return true;
   outputAudio=audio;
   status("speaking","JarvisX is replying…");
   await new Promise((resolve,reject)=>{
-    let settled=false, frame=0, timer;
-    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);cancelAnimationFrame(frame);audio.onended=audio.onerror=null;finishSpeech=()=>{};outputAudio=null;setLevel(0);if(error)reject(error);else resolve();};
-    const animate=()=>{if(settled)return;setLevel(audio.paused?0:.28+.28*Math.abs(Math.sin(audio.currentTime*8.3)+.3*Math.sin(audio.currentTime*21)));frame=requestAnimationFrame(animate);};
+    let settled=false, frame=0, timer, analyser, samples, source;
+    if (soundContext?.state==="running" && audio.src.startsWith("blob:")) {
+      try { analyser=soundContext.createAnalyser();analyser.fftSize=512;samples=new Float32Array(analyser.fftSize);source=soundContext.createMediaElementSource(audio);source.connect(analyser).connect(soundContext.destination); } catch { analyser=null; }
+    }
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);cancelAnimationFrame(frame);audio.onended=audio.onerror=null;finishSpeech=()=>{};outputAudio=null;source?.disconnect();analyser?.disconnect();setLevel(0);if(error)reject(error);else resolve();};
+    const animate=()=>{if(settled)return;let level=.28+.28*Math.abs(Math.sin(audio.currentTime*8.3)+.3*Math.sin(audio.currentTime*21));if(analyser && samples){analyser.getFloatTimeDomainData(samples);level=Math.min(1,Math.sqrt(samples.reduce((sum,n)=>sum+n*n,0)/samples.length)*5);}setLevel(audio.paused?0:level);frame=requestAnimationFrame(animate);};
     timer=setTimeout(()=>{audio.pause();finish();},Math.max(15000,clean.length*110));
     finishSpeech=()=>{audio.pause();finish();};
     audio.onended=()=>finish();audio.onerror=()=>finish(Error("Voice playback unavailable"));
@@ -344,7 +347,7 @@ async function speakThenListen(text, language) {
     if(!speech){idle();schedule();return;}
     const segments = clean.match(/.{1,180}(?:\s|$)|.{1,180}/gs) || [];
     for (const part of segments) {
-      if (token !== generation || muted || !powered || document.hidden) break;
+      if (token !== generation || muted || !powered || !voiceEnabled || document.hidden) break;
       const utterance = new SpeechSynthesisUtterance(part.trim());
       utterance.lang = language === "English" ? "en-IN" : "ta-IN";
       utterance.voice = preferredVoice(language);
@@ -588,8 +591,8 @@ async function syncHistory() {
 }
 async function loadAccount() {
   try {
-    const response = await fetch("/api/account",{cache:"no-store"});
-    if (!response.ok) return;
+    const response = await fetch("/api/account",{cache:"no-store",signal:AbortSignal.timeout(8000)});
+    if (!response.ok) throw Error("Account service unavailable");
     const session = await response.json();
     account = session.account;
     cloudAvailable = session.storage;
@@ -619,7 +622,7 @@ async function loadAccount() {
       by("history").hidden = false;
       by("sync-status").textContent = "GitHub sign-in didn’t finish. Please try again.";
     }
-  } catch {}
+  } catch {by("sync-status").textContent="Account service unavailable. Guest conversations stay on this device.";}
   finally {accountReady=true;by("send").disabled=!powered;by("voice-welcome").disabled=!powered;}
 }
 by("sync").onchange = () => {
@@ -642,7 +645,7 @@ by("account-logout").onclick = async () => {
 by("voice-welcome").onclick = async () => {
   if(voiceEnabled){stopVoice();return;}
   if (!powered || !accountReady || ["speaking","thinking"].includes(phase)) return;
-  unlockSound(); voiceEnabled=true;awake=true;updateVoiceButton();tone("ready");
+  unlockSound(); voiceEnabled=true;awake=true;audioFallback=false;updateVoiceButton();tone("ready");
   try { const stream=await requestMicrophone();if(!stream||!voiceEnabled)return;
     const hello=welcomeText();if(!current().messages.length)addMessage("assistant",hello);
     await speakThenListen(hello,account?.role === "admin" ? "Tanglish" : "English");
@@ -697,7 +700,7 @@ const prompts = {
 };
 document.querySelectorAll("[data-prompt]").forEach(button => button.onclick = () => void ask(prompts[button.dataset.prompt]));
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {generation++;voiceEnabled=false;awake=false;releaseMic();cancelSpeech();updateVoiceButton();if(powered)idle("Voice paused when the page left the foreground.");}
+  if (document.hidden && voiceEnabled) {voiceEnabled=false;awake=false;releaseMic();cancelSpeech();updateVoiceButton();if(powered && (phase!=="thinking" || by("hint").textContent==="Transcribing your voice…"))idle("Voice paused when the page left the foreground.");}
   else if (powered) {checkReminders();}
 });
 drawChat(); drawTasks();
