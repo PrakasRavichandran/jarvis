@@ -1,3 +1,13 @@
+# JarvisX — voice-first Mark II
+
+Open the console to request microphone permission. After saying “Hello Jarvis”, subsequent turns are hands-free while the page is visible. The microphone stops in the background or if disabled in Workspace. Some browsers require one interaction to unlock sound playback. If the first wake phrase is not heard, allow microphone access and use the console in Chrome or Edge. Puter sign-in may be required for AI replies and multilingual audio transcription.
+
+The separate /workspace.html page contains account, conversation history, reminders, voice settings and owner device controls. Language and assistant role are inferred each turn. Signed-in users may enable automatic encrypted GitHub backups in Workspace. No private chats are stored in the public source repository. The browser remains the fallback when cloud sync is unavailable. Reminders run while JarvisX is open, not when the site is closed.
+
+Voice recording uses a bounded adaptive turn detector and browser recognition fallback. The app is turn-based, not a full-duplex background assistant.
+
+## Previous setup documentation
+
 # JarvisX — Mark II voice console
 
 The hosted app is in `hosted/`. Start a voice session explicitly to grant mic access. The browser automatically resumes listening after replies while the tab remains visible. Text chat remains usable without the microphone. The voice state HUD uses the same original layered vector artwork as the portfolio. Real microphone volume drives input motion when recording; blob-backed neural voice output uses Web Audio amplitude when available; remote audio and browser speech use playback-clock or speech-event animation.
