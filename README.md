@@ -1,3 +1,7 @@
+# Voice engine update
+
+Silero v5 local speech detection (vad-web 0.0.29 and ONNX 1.22.0), one microphone stream, WAV speech segments, Puter transcription and automatic rearming after each answer. First connect AI with Puter. GitHub OAuth allows only the configured owner numeric ID; other accounts remain guests. Production OAuth variables are JARVISX_OAUTH_ID, JARVISX_OAUTH_SECRET and JARVISX_SESSION_SECRET. Voice is foreground-only. Model assets load from jsDelivr. Browser compatibility and service configuration require live verification.
+
 # JarvisX — voice-first Mark II
 
 Open the console to request microphone permission. After saying “Hello Jarvis”, subsequent turns are hands-free while the page is visible. The microphone stops in the background or if disabled in Workspace. Some browsers require one interaction to unlock sound playback. If the first wake phrase is not heard, allow microphone access and use the console in Chrome or Edge. Puter sign-in may be required for AI replies and multilingual audio transcription.

@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const {origin,configured,cookie,setCookie,encode,decode,identity,storageConfigured,sessionCookie,stateCookie} = require("../lib/account");
+const {adminId,origin,configured,cookie,setCookie,encode,decode,identity,storageConfigured,sessionCookie,stateCookie} = require("../lib/account");
 
 module.exports = async function account(req,res) {
   res.setHeader("Cache-Control","no-store");
@@ -42,9 +42,13 @@ module.exports = async function account(req,res) {
     });
     const user = await profile.json();
     if (!profile.ok || !Number.isSafeInteger(user.id) || typeof user.login !== "string") throw Error();
+    if (String(user.id) !== adminId) {
+      res.setHeader("Set-Cookie",[setCookie(stateCookie,"",0),setCookie(sessionCookie,"",0)]);
+      return redirect("/admin.html?signin=denied");
+    }
     const lifetime = 7*86400;
     res.setHeader("Set-Cookie",[setCookie(stateCookie,"",0),setCookie(sessionCookie,encode({id:String(user.id),login:user.login},lifetime),lifetime)]);
-    return redirect("/");
+    return redirect("/admin.html");
   } catch {
     return redirect("/?signin=failed");
   }

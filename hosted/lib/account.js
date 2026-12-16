@@ -36,12 +36,12 @@ function decode(value) {
 }
 function identity(req) {
   const session = decode(cookie(req,sessionCookie));
-  if (!session || !/^\d{1,20}$/.test(session.id) || typeof session.login !== "string") return null;
-  return {id:session.id,login:session.login,role:session.id === adminId ? "admin" : "user"};
+  if (!session || session.id !== adminId || typeof session.login !== "string") return null;
+  return {id:session.id,login:session.login,role:"admin"};
 }
 function storageConfigured() {
   return Boolean(/^[\w-]+\/[\w.-]+$/.test(process.env.JARVISX_GITHUB_REPO || "") &&
     process.env.JARVISX_GITHUB_REPO.toLowerCase() !== "prakasravichandran/jarvis" &&
     process.env.JARVISX_GITHUB_TOKEN && process.env.JARVISX_HISTORY_KEY?.length >= 32);
 }
-module.exports = {origin,configured,cookie,setCookie,encode,decode,identity,storageConfigured,sessionCookie,stateCookie};
+module.exports = {adminId,origin,configured,cookie,setCookie,encode,decode,identity,storageConfigured,sessionCookie,stateCookie};

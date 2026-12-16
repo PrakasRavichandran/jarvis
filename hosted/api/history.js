@@ -22,7 +22,7 @@ function decrypt(id,text) {
 module.exports = async function history(request,response) {
   response.setHeader("Cache-Control","no-store");
   const account = identity(request);
-  if (!account) return response.status(401).json({error:"Sign in to sync your own chat history."});
+  if (account?.role !== "admin") return response.status(403).json({error:"Owner sign-in required."});
   if (!["GET","PUT"].includes(request.method)) return response.status(405).json({error:"Unsupported method."});
   if (request.method === "PUT" && request.headers.origin !== origin) {
     return response.status(403).json({error:"Open JarvisX to update your history."});
