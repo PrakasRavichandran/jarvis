@@ -26,8 +26,8 @@
           if(!stream?.active)throw Error("No active microphone stream");
           this.stream=stream;
           const instance=await this.create({
-            model:"v5",positiveSpeechThreshold:.72,negativeSpeechThreshold:.38,
-            redemptionMs:1050,preSpeechPadMs:650,minSpeechMs:320,submitUserSpeechOnPause:false,
+            model:"v5",startOnLoad:false,positiveSpeechThreshold:.45,negativeSpeechThreshold:.25,
+            redemptionMs:1100,preSpeechPadMs:800,minSpeechMs:250,submitUserSpeechOnPause:false,
             baseAssetPath:"https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.29/dist/",
             onnxWASMBasePath:"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/",
             getStream:async()=>stream,pauseStream:async()=>{},resumeStream:async()=>stream,
@@ -55,7 +55,7 @@
       });
     }
     accept(audio){
-      if(!this.active||this.closed||!audio||audio.length<5120)return;
+      if(!this.active||this.closed||!audio||audio.length<4000)return;
       this.active=false;this.clear();this.stream?.getAudioTracks().forEach(t=>t.enabled=false);
       const blob=wavBlob(audio);
       void this.queue(async()=>{if(this.instance)await this.instance.pause();}).catch(this.onError);
